@@ -86,6 +86,15 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
+var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
+function hostRank(url, title) {
+  const hay = `${url} ${title || ""}`.toLowerCase();
+  const good = RELIABLE_HOSTS.findIndex((h) => hay.includes(h));
+  if (good !== -1) return good;
+  if (SLOW_HOSTS.some((h) => hay.includes(h))) return 90;
+  return 50;
+}
 function decorate(s) {
   const url = safeUrl(s && s.url);
   if (!url) return null;
@@ -134,9 +143,9 @@ function provider(getStreams2) {
           const d = decorate(s);
           if (!d || seen.has(d.stream.url)) return;
           seen.add(d.stream.url);
-          out.push([rank(d.lang), -d.qRank, i, d.stream]);
+          out.push([rank(d.lang), -d.qRank, hostRank(d.stream.url, d.stream.title), i, d.stream]);
         });
-        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((d) => d[3]);
+        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map((d) => d[4]);
       });
     }
   };
@@ -254,10 +263,10 @@ function unpack(text) {
   const unbase = (w) => alphabet ? w.split("").reverse().reduce((n, ch, i) => n + Math.pow(radix, i) * alphabet.indexOf(ch), 0) : parseInt(w, radix);
   return payload.replace(/\b\w+\b/g, (w) => symtab[unbase(w)] || w);
 }
-function jwplayer(script, base2) {
+function jwplayer(script, base) {
   const fix = (u) => {
     u = u.replace(/\\\//g, "/");
-    return /^https?:/.test(u) ? u : u.startsWith("//") ? "https:" + u : u.startsWith("/") ? origin(base2) + u : `${origin(base2)}/${u}`;
+    return /^https?:/.test(u) ? u : u.startsWith("//") ? "https:" + u : u.startsWith("/") ? origin(base) + u : `${origin(base)}/${u}`;
   };
   const out = [];
   const re = /"?sources"?:\s*(\[.*?\])/g;
@@ -290,8 +299,8 @@ function voe(url, referer) {
     if (!json) return [];
     let s = json.trim().replace(/^\["/, "").replace(/"\]$/, "");
     s = s.replace(/[a-zA-Z]/g, (c) => {
-      const base2 = c <= "Z" ? 65 : 97;
-      return String.fromCharCode((c.charCodeAt(0) - base2 + 13) % 26 + base2);
+      const base = c <= "Z" ? 65 : 97;
+      return String.fromCharCode((c.charCodeAt(0) - base + 13) % 26 + base);
     });
     for (const p of ["@$", "^^", "~@", "%?", "*~", "!!", "#&"]) s = s.split(p).join("_");
     s = atob(s.replace(/_/g, ""));
@@ -491,19 +500,26 @@ function resolveAll(urls, referer, maxMirrors = 6) {
 }
 
 // src/megakino/index.js
-var base = null;
-function session() {
+var MIRRORS = ["https://megakino4.to/", "https://megakino.fyi/"];
+function openSession() {
   return __async(this, null, function* () {
-    if (!base) base = (yield request("https://megakino4.to/")).url.replace(/\/+$/, "");
-    const cookie = ((yield request(`${base}/index.php?yg=token`)).headers.get("set-cookie") || "").match(/yg_token=[^;,\s]+/);
-    return { Cookie: cookie ? cookie[0] : "" };
+    for (const entry of MIRRORS) {
+      try {
+        const base = (yield request(entry)).url.replace(/\/+$/, "");
+        const cookie = yield request(`${base}/index.php?yg=token`).then((r) => (r.headers.get("set-cookie") || "").match(/yg_token=[^;,\s]+/)).catch(() => null);
+        return { base, headers: cookie ? { Cookie: cookie[0] } : {} };
+      } catch (e) {
+        continue;
+      }
+    }
+    throw new Error("no reachable Megakino mirror");
   });
 }
 function getStreams(tmdbId, mediaType, season, episode) {
   return __async(this, null, function* () {
     try {
       const meta = yield getMeta(tmdbId, mediaType);
-      const headers = yield session();
+      const { base, headers } = yield openSession();
       let hit = null;
       for (const q of meta.titles.slice(0, 3)) {
         const $2 = load(yield postForm(base, { do: "search", subaction: "search", story: q }, { headers }));

@@ -51,10 +51,10 @@
     {
       "id": "hdfilme",
       "name": "HDFilme",
-      "description": "Schnelle Filme per IMDb-Lookup mit 1080p/720p HLS-Auflösung",
+      "description": "Schnelle Filme & Serien per IMDb-Lookup mit 1080p/720p HLS-Auflösung",
       "version": "2.1.0",
       "filename": "providers/hdfilme.js",
-      "supportedTypes": ["movie"],
+      "supportedTypes": ["movie", "tv"],
       "enabled": true,
       "contentLanguage": ["de"],
       "formats": ["m3u8", "mp4"]
@@ -153,6 +153,17 @@
       "description": "Deutsche Filme per IMDb-Check von KellerKino",
       "version": "2.1.0",
       "filename": "providers/kellerkino.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "movie2kcx",
+      "name": "Movie2k.cx",
+      "description": "Deutsche Filme von movie2k.cx mit IMDb-Check & Qualitätssortierung",
+      "version": "2.1.0",
+      "filename": "providers/movie2kcx.js",
       "supportedTypes": ["movie"],
       "enabled": true,
       "contentLanguage": ["de"],

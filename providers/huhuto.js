@@ -86,6 +86,15 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
+var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
+function hostRank(url, title) {
+  const hay = `${url} ${title || ""}`.toLowerCase();
+  const good = RELIABLE_HOSTS.findIndex((h) => hay.includes(h));
+  if (good !== -1) return good;
+  if (SLOW_HOSTS.some((h) => hay.includes(h))) return 90;
+  return 50;
+}
 function decorate(s) {
   const url = safeUrl(s && s.url);
   if (!url) return null;
@@ -134,9 +143,9 @@ function provider(getStreams2) {
           const d = decorate(s);
           if (!d || seen.has(d.stream.url)) return;
           seen.add(d.stream.url);
-          out.push([rank(d.lang), -d.qRank, i, d.stream]);
+          out.push([rank(d.lang), -d.qRank, hostRank(d.stream.url, d.stream.title), i, d.stream]);
         });
-        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((d) => d[3]);
+        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map((d) => d[4]);
       });
     }
   };
@@ -440,13 +449,14 @@ function resolveEmbed(url, referer) {
 }
 
 // src/huhuto/index.js
-var BASE = "https://huhu.to";
+var BASES = ["https://huhu.to", "https://oha.to"];
 var LANG = { de: "Deutsch", en: "Englisch", fr: "Franz\xF6sisch", es: "Spanisch", ja: "Japanisch", jp: "Japanisch" };
-function sources(meta, season, episode) {
+var MAX_MIRRORS = 6;
+function sources(base, meta, season, episode) {
   return __async(this, null, function* () {
     const body = { language: "de", region: "DE", clientVersion: "3.1.0", type: meta.type === "tv" ? "series" : "movie", ids: { tmdb_id: meta.tmdbId, imdb_id: meta.imdbId }, name: meta.title };
     if (meta.type === "tv") body.episode = { season, episode };
-    const res = yield request(`${BASE}/mediaurl-source.json`, {
+    const res = yield request(`${base}/mediaurl-source.json`, {
       method: "POST",
       body: JSON.stringify(body),
       headers: { "Content-Type": "application/json; charset=utf-8", "User-Agent": "MediaUrl/2" }
@@ -454,11 +464,11 @@ function sources(meta, season, episode) {
     return res.json();
   });
 }
-function resolve(src) {
+function resolve(base, src) {
   return __async(this, null, function* () {
     let url = src.url;
-    if (url.includes("huhu.to/")) url = (yield request(url)).url;
-    return (yield resolveEmbed(url, `${BASE}/`)).map((s) => ({
+    if (/huhu\.to\/|oha\.to\//.test(url)) url = (yield request(url)).url;
+    return (yield resolveEmbed(url, `${base}/`)).map((s) => ({
       name: "Huhu",
       title: `${s.host} \xB7 ${(src.languages || ["de"]).map((l) => LANG[l] || l.toUpperCase()).join("/")}${src.tag ? " \xB7 " + src.tag : ""}`,
       url: s.url,
@@ -472,8 +482,16 @@ function getStreams(tmdbId, mediaType, season, episode) {
     try {
       const meta = yield getMeta(tmdbId, mediaType);
       const german = (s) => (s.languages || ["de"]).includes("de") ? 0 : 1;
-      const list = (yield sources(meta, season, episode)).filter((s) => s.type === "url" && s.url).sort((a, b) => german(a) - german(b)).slice(0, 6);
-      return [].concat(...yield Promise.all(list.map((s) => resolve(s).catch(() => []))));
+      for (const base of BASES) {
+        try {
+          const list = (yield sources(base, meta, season, episode)).filter((s) => s.type === "url" && s.url).sort((a, b) => german(a) - german(b)).slice(0, MAX_MIRRORS);
+          if (!list.length) continue;
+          const out = [].concat(...yield Promise.all(list.map((s) => resolve(base, s).catch(() => []))));
+          if (out.length) return out;
+        } catch (err) {
+          continue;
+        }
+      }
     } catch (e) {
       console.error(`[Huhu] ${e.message}`);
     }

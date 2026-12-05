@@ -86,6 +86,15 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
+var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
+function hostRank(url, title) {
+  const hay = `${url} ${title || ""}`.toLowerCase();
+  const good = RELIABLE_HOSTS.findIndex((h) => hay.includes(h));
+  if (good !== -1) return good;
+  if (SLOW_HOSTS.some((h) => hay.includes(h))) return 90;
+  return 50;
+}
 function decorate(s) {
   const url = safeUrl(s && s.url);
   if (!url) return null;
@@ -134,9 +143,9 @@ function provider(getStreams2) {
           const d = decorate(s);
           if (!d || seen.has(d.stream.url)) return;
           seen.add(d.stream.url);
-          out.push([rank(d.lang), -d.qRank, i, d.stream]);
+          out.push([rank(d.lang), -d.qRank, hostRank(d.stream.url, d.stream.title), i, d.stream]);
         });
-        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((d) => d[3]);
+        return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map((d) => d[4]);
       });
     }
   };
@@ -746,44 +755,44 @@ function createGate(base) {
 }
 
 // src/aniworld/index.js
-var BASE = "https://aniworld.to";
+var BASES = ["https://aniworld.to", "https://aniworld.cc", "https://aniworld.io", "https://anicloud.io"];
 var LANG = { 1: "Deutsch", 3: "Japanisch, dt. UT", 2: "Japanisch, engl. UT" };
 var clean = (s) => String(s || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
-function searchPage(term, type) {
+function searchPage(base, term, type) {
   return __async(this, null, function* () {
-    return load(yield getText(`${BASE}/suche?term=${encodeURIComponent(term)}&type=${type}`, { headers: { Referer: `${BASE}/suche` } }));
+    return load(yield getText(`${base}/suche?term=${encodeURIComponent(term)}&type=${type}`, { headers: { Referer: `${base}/suche` } }));
   });
 }
-function searchShows(term) {
+function searchShows(base, term) {
   return __async(this, null, function* () {
-    const $ = yield searchPage(term, "shows");
+    const $ = yield searchPage(base, term, "shows");
     return all($, "a.show-cover").map((a) => ({ link: a.attr("href"), title: clean($("img", a).attr("alt")) })).filter((i) => /^\/anime\/[^/]+$/.test(i.link || ""));
   });
 }
-function searchEpisodes(term) {
+function searchEpisodes(base, term) {
   return __async(this, null, function* () {
-    const $ = yield searchPage(term, "episodes");
+    const $ = yield searchPage(base, term, "episodes");
     return all($, "a.search-row").map((a) => ({ link: a.attr("href"), title: clean($(".search-row__title", a).html()) }));
   });
 }
 var queries = (titles, part) => [].concat(...titles.map((t) => [t, part(t.split(/\s[-–:]\s|:\s/))])).filter((x, i, a) => x && x.length > 3 && a.indexOf(x) === i);
-function findSeries(meta, part) {
+function findSeries(base, meta, part) {
   return __async(this, null, function* () {
     for (const term of queries(meta.titles, part)) {
-      const series = yield pickSeries(yield searchShows(term), meta, BASE);
+      const series = yield pickSeries(yield searchShows(base, term), meta, base);
       if (series) return series;
     }
-    return bySlug(BASE, "/anime/", meta);
+    return bySlug(base, "/anime/", meta);
   });
 }
-function findMovie(meta) {
+function findMovie(base, meta) {
   return __async(this, null, function* () {
     const last = (p) => p[p.length - 1];
-    const series = yield findSeries(meta, last);
+    const series = yield findSeries(base, meta, last);
     if (series) return series.link + "/staffel-1/episode-1";
     const wanted = meta.titles.map(norm);
     for (const term of queries(meta.titles, last)) {
-      const films = (yield searchEpisodes(term)).filter((i) => /^\/anime\/[^/]+\/staffel-0\/episode-\d+$/.test(i.link || ""));
+      const films = (yield searchEpisodes(base, term)).filter((i) => /^\/anime\/[^/]+\/staffel-0\/episode-\d+$/.test(i.link || ""));
       const film = films.find((i) => wanted.includes(norm(i.title))) || films.find((i) => norm(i.title).includes(norm(term)));
       if (film) return film.link;
     }
@@ -794,43 +803,49 @@ function getStreams(tmdbId, mediaType, season, episode) {
   return __async(this, null, function* () {
     try {
       const meta = yield getMeta(tmdbId, mediaType);
-      let path = null;
-      if (mediaType === "movie") path = yield findMovie(meta);
-      else if (season != null && episode != null) {
-        const series = yield findSeries(meta, (p) => p[0]);
-        if (series) path = yield resolveEpisodePath(BASE, series.link, season, episode, meta.seasonCounts);
-      }
-      if (!path) return [];
-      const gate = createGate(BASE);
-      const epUrl = BASE + path;
-      const { html } = yield gate.episode(epUrl);
-      const $ = load(html);
-      const links = all($, "button[data-play-url]").filter((b) => b.attr("data-provider-name") !== "Anbieter").map((b) => ({
-        url: b.attr("data-play-url"),
-        langId: b.attr("data-language-id")
-      })).filter((l) => l.url);
-      const resolve = (l, embed) => __async(null, null, function* () {
-        return (yield resolveEmbed(embed, epUrl)).map((s) => ({
-          name: "Aniworld",
-          title: `${s.host} \xB7 ${LANG[l.langId] || ""}`,
-          url: s.url,
-          quality: s.quality,
-          headers: s.headers
-        }));
-      });
-      for (const langId of ["1", "3", "2"]) {
-        const group = links.filter((l) => l.langId === langId).slice(0, 4);
-        if (!group.length) continue;
-        const first = yield gate.pass(group[0].url, epUrl, "").catch(() => null);
-        if (!first) {
-          console.error("[Aniworld] hoster redirect gate closed (IP needs Turnstile)");
-          return [];
+      for (const BASE of BASES) {
+        try {
+          let path = null;
+          if (mediaType === "movie") path = yield findMovie(BASE, meta);
+          else if (season != null && episode != null) {
+            const series = yield findSeries(BASE, meta, (p) => p[0]);
+            if (series) path = yield resolveEpisodePath(BASE, series.link, season, episode, meta.seasonCounts);
+          }
+          if (!path) continue;
+          const gate = createGate(BASE);
+          const epUrl = BASE + path;
+          const { html } = yield gate.episode(epUrl);
+          const $ = load(html);
+          const links = all($, "button[data-play-url]").filter((b) => b.attr("data-provider-name") !== "Anbieter").map((b) => ({
+            url: b.attr("data-play-url"),
+            langId: b.attr("data-language-id")
+          })).filter((l) => l.url);
+          const resolve = (l, embed) => __async(null, null, function* () {
+            return (yield resolveEmbed(embed, epUrl)).map((s) => ({
+              name: "Aniworld",
+              title: `${s.host} \xB7 ${LANG[l.langId] || ""}`,
+              url: s.url,
+              quality: s.quality,
+              headers: s.headers
+            }));
+          });
+          for (const langId of ["1", "3", "2"]) {
+            const group = links.filter((l) => l.langId === langId).slice(0, 4);
+            if (!group.length) continue;
+            const first = yield gate.pass(group[0].url, epUrl, "").catch(() => null);
+            if (!first) {
+              console.error("[Aniworld] hoster redirect gate closed (IP needs Turnstile)");
+              return [];
+            }
+            const rest = yield Promise.all(group.slice(1).map((l) => __async(null, null, function* () {
+              return resolve(l, yield gate.pass(l.url, epUrl, "").catch(() => null));
+            })));
+            const streams = [].concat(yield resolve(group[0], first), ...rest);
+            if (streams.length) return streams;
+          }
+        } catch (err) {
+          continue;
         }
-        const rest = yield Promise.all(group.slice(1).map((l) => __async(null, null, function* () {
-          return resolve(l, yield gate.pass(l.url, epUrl, "").catch(() => null));
-        })));
-        const streams = [].concat(yield resolve(group[0], first), ...rest);
-        if (streams.length) return streams;
       }
     } catch (e) {
       console.error(`[Aniworld] ${e.message}`);
