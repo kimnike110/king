@@ -1,0 +1,173 @@
+{
+  "name": "German Providers Turbo",
+  "version": "2.1.0",
+  "description": "Optimierte deutsche Quellen für Nuvio – HLS-1080p-Parser, Qualitätssortierung, Speed-Limits & Episoden-Fix",
+  "author": "Custom Turbo Build (Basis: Bnyro / InvalidPandaa)",
+  "scrapers": [
+    {
+      "id": "serienstream",
+      "name": "Serienstream",
+      "description": "Deutsche & englische Serien von s.to (IMDb-verifiziert + Episoden-Titel-Check)",
+      "version": "2.1.0",
+      "filename": "providers/serienstream.js",
+      "supportedTypes": ["tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "aniworld",
+      "name": "Aniworld",
+      "description": "Anime mit deutscher Synchro und Untertiteln (Episoden-Titel-Check + HLS-Varianten)",
+      "version": "2.1.0",
+      "filename": "providers/aniworld.js",
+      "supportedTypes": ["tv", "movie"],
+      "enabled": true,
+      "contentLanguage": ["de", "ja"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "moflix",
+      "name": "Moflix",
+      "description": "Schnelle Filme & Serien via Moflix-API mit TMDB-Check & HLS-Varianten",
+      "version": "2.1.0",
+      "filename": "providers/moflix.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "kinoger",
+      "name": "Kinoger",
+      "description": "Klassiker & aktuelle Filme von Kinoger mit IMDb-Check & Qualitätssortierung",
+      "version": "2.1.0",
+      "filename": "providers/kinoger.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "hdfilme",
+      "name": "HDFilme",
+      "description": "Schnelle Filme per IMDb-Lookup mit 1080p/720p HLS-Auflösung",
+      "version": "2.1.0",
+      "filename": "providers/hdfilme.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "streamcloud",
+      "name": "Streamcloud",
+      "description": "Schnelle Filme & Serien per IMDb-Lookup mit HLS-Qualitätssortierung",
+      "version": "2.1.0",
+      "filename": "providers/streamcloud.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "filmpalast",
+      "name": "FilmPalast",
+      "description": "Deutsche Filme & Serien (case-insensitive SxxExx + Jahresabgleich)",
+      "version": "2.1.0",
+      "filename": "providers/filmpalast.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "megakino",
+      "name": "Megakino",
+      "description": "Deutsche Filme & Serien mit Jahresprüfung und HLS-Varianten",
+      "version": "2.1.0",
+      "filename": "providers/megakino.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "einschalten",
+      "name": "Einschalten",
+      "description": "Schnelle Film-API von einschalten.in (portiert aus Bnyro/GermanProviders)",
+      "version": "2.1.0",
+      "filename": "providers/einschalten.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "filmo",
+      "name": "Filmo",
+      "description": "Deutsche Filme von filmo.to mit Mirror-Limit & Qualitätssortierung",
+      "version": "2.1.0",
+      "filename": "providers/filmo.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "filmfrei24",
+      "name": "FilmFrei24",
+      "description": "Filme & Serien mit automatischer HLS-1080p/720p-Erkennung",
+      "version": "2.1.0",
+      "filename": "providers/filmfrei24.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "huhuto",
+      "name": "Huhu",
+      "description": "MediaURL-Quellen (Deutsch zuerst, max. 6 Mirrors)",
+      "version": "2.1.0",
+      "filename": "providers/huhuto.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "flixitv",
+      "name": "FlixiTV",
+      "description": "Deutsche Filme & Serien via FlixiTV (inkl. Hubu-Direktstreams)",
+      "version": "2.1.0",
+      "filename": "providers/flixitv.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "kellerkino",
+      "name": "KellerKino",
+      "description": "Deutsche Filme per IMDb-Check von KellerKino",
+      "version": "2.1.0",
+      "filename": "providers/kellerkino.js",
+      "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "movie2k",
+      "name": "Movie4k / Movie2k",
+      "description": "Movie4k.sx, XCine.io & Movie2k.ch mit harter TMDB/IMDb-Verifikation & Totlink-Filter",
+      "version": "2.1.0",
+      "filename": "providers/movie2k.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    }
+  ]
+}
