@@ -27,6 +27,17 @@
       "formats": ["m3u8", "mp4"]
     },
     {
+      "id": "animetoast",
+      "name": "AnimeToast",
+      "description": "Deutsche Anime (Ger-Dub & Ger-Sub) via AnimeToast.cc",
+      "version": "2.1.0",
+      "filename": "providers/animetoast.js",
+      "supportedTypes": ["tv", "movie"],
+      "enabled": true,
+      "contentLanguage": ["de", "ja"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
       "id": "moflix",
       "name": "Moflix",
       "description": "Schnelle Filme & Serien via Moflix-API mit TMDB-Check & HLS-Varianten",
@@ -44,6 +55,17 @@
       "version": "2.1.0",
       "filename": "providers/kinoger.js",
       "supportedTypes": ["movie"],
+      "enabled": true,
+      "contentLanguage": ["de"],
+      "formats": ["m3u8", "mp4"]
+    },
+    {
+      "id": "kinoking",
+      "name": "KinoKing",
+      "description": "Deutsche Serien von kinoking.cc mit TMDB-ID-Match & Slow-Guard",
+      "version": "2.1.0",
+      "filename": "providers/kinoking.js",
+      "supportedTypes": ["tv"],
       "enabled": true,
       "contentLanguage": ["de"],
       "formats": ["m3u8", "mp4"]

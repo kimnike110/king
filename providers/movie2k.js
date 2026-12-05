@@ -503,7 +503,7 @@ function resolveAll(urls, referer, maxMirrors = 6) {
 }
 
 // src/movie2k/index.js
-var BASES = ["https://movie4k.sx", "https://xcine.io", "https://movie2k.ch", "https://streamkiste.sx", "https://hdfilme.me"];
+var BASES = ["https://movie4k.sx", "https://xcine.io", "https://movie2k.ch", "https://streamkiste.sx", "https://hdfilme.me", "https://megakino.org", "https://serienstream.io", "https://streamcloud.info"];
 function browse(base, keyword, type) {
   return __async(this, null, function* () {
     const d = yield getJson(`${base}/data/browse/?lang=2&keyword=${encodeURIComponent(keyword)}&type=${type}&order_by=views&page=1&limit=30`, { headers: { Referer: base + "/" } });
