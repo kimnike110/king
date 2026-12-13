@@ -86,7 +86,7 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
-var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var RELIABLE_HOSTS = ["voe", "goofy-banana", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "moflix", "vidhide", "filelions", "supervideo", "superplayer", "dr0pstream"];
 var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
 function hostRank(url, title) {
   const hay = `${url} ${title || ""}`.toLowerCase();

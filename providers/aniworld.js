@@ -21,6 +21,7 @@ var __async = (__this, __arguments, generator) => {
 
 // shared/http.js
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+var AL = "de-DE,de;q=0.9,en;q=0.8";
 var DEADLINE_MS = 25e3;
 var running = 0;
 var idle = [];
@@ -86,7 +87,7 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
-var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var RELIABLE_HOSTS = ["voe", "goofy-banana", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "moflix", "vidhide", "filelions", "supervideo", "superplayer", "dr0pstream"];
 var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
 function hostRank(url, title) {
   const hay = `${url} ${title || ""}`.toLowerCase();
@@ -243,7 +244,7 @@ var all = ($, sel, ctx) => (ctx ? $(sel, ctx) : $(sel)).toArray().map((e) => $(e
 // shared/extractors/util.js
 var origin = (url) => url.match(/^https?:\/\/[^/]+/)[0];
 var scripts = (html) => (html.match(/<script[^>]*>[\s\S]*?<\/script>/gi) || []).map((s) => s.replace(/^<script[^>]*>|<\/script>$/gi, ""));
-var fetchPage = (url, headers = {}) => getText(url, { headers: Object.assign({ "User-Agent": UA }, headers) });
+var fetchPage = (url, headers = {}) => getText(url, { headers: Object.assign({ "User-Agent": UA, "Accept-Language": AL }, headers) });
 function quality(label) {
   const m = String(label || "").match(/(\d{3,4})p/i) || String(label || "").match(/^(\d{3,4})$/);
   return m ? `${m[1]}p` : "auto";
@@ -356,7 +357,7 @@ function vidstack(url) {
 function supervideo(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url);
-    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
+    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA, "Accept-Language": AL } }));
   });
 }
 function vidhidepro(url, referer) {
@@ -379,7 +380,7 @@ function mixdrop(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url.replace("/f/", "/e/"));
     const link = ((unpack(html) || html).match(/wurl.*?=.*?"(.*?)";/) || [])[1];
-    return link ? [{ url: link.startsWith("//") ? "https:" + link : link, quality: "auto", headers: { Referer: url, "User-Agent": UA } }] : [];
+    return link ? [{ url: link.startsWith("//") ? "https:" + link : link, quality: "auto", headers: { Referer: url, "User-Agent": UA, "Accept-Language": AL } }] : [];
   });
 }
 function filemoon(url, referer) {
@@ -449,7 +450,7 @@ function sniff(url, referer) {
     if (html.includes("botlink').innerHTML")) return streamtape(url);
     let found = jwplayer(unpack(html) || "", url);
     if (!found.length) found = jwplayer(scripts(html).find((s) => s.includes("sources:")) || "", url);
-    return found.map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
+    return found.map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA, "Accept-Language": AL } }));
   });
 }
 
@@ -759,12 +760,14 @@ function createGate(base) {
 }
 
 // src/aniworld/index.js
-var BASES = ["https://aniworld.to", "https://aniworld.cc", "https://aniworld.io", "https://anicloud.io"];
+var BASES = ["https://aniworld.to", "https://aniworld.cc"];
 var LANG = { 1: "Deutsch", 3: "Japanisch, dt. UT", 2: "Japanisch, engl. UT" };
 var clean = (s) => String(s || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
 function searchPage(base, term, type) {
   return __async(this, null, function* () {
-    return load(yield getText(`${base}/suche?term=${encodeURIComponent(term)}&type=${type}`, { headers: { Referer: `${base}/suche` } }));
+    const html = yield getText(`${base}/suche?term=${encodeURIComponent(term)}&type=${type}`, { headers: { Referer: `${base}/suche` } });
+    if (!/aniworld/i.test(html)) throw new Error("blocked search response");
+    return load(html);
   });
 }
 function searchShows(base, term) {
@@ -779,14 +782,14 @@ function searchEpisodes(base, term) {
     return all($, "a.search-row").map((a) => ({ link: a.attr("href"), title: clean($(".search-row__title", a).html()) }));
   });
 }
-var queries = (titles, part) => [].concat(...titles.map((t) => [t, part(t.split(/\s[-–:]\s|:\s/))])).filter((x, i, a) => x && x.length > 3 && a.indexOf(x) === i);
+var queries = (titles, part) => [].concat(...titles.slice(0, 2).map((t) => [t, part(t.split(/\s[-–:]\s|:\s/))])).filter((x, i, a) => x && x.length > 3 && a.indexOf(x) === i).slice(0, 3);
 function findSeries(base, meta, part) {
   return __async(this, null, function* () {
     for (const term of queries(meta.titles, part)) {
       const series = yield pickSeries(yield searchShows(base, term), meta, base);
       if (series) return series;
     }
-    return bySlug(base, "/anime/", meta);
+    return bySlug(base, "/anime/", Object.assign({}, meta, { titles: meta.titles.slice(0, 2) }));
   });
 }
 function findMovie(base, meta) {
@@ -815,10 +818,10 @@ function getStreams(tmdbId, mediaType, season, episode) {
             const series = yield findSeries(BASE, meta, (p) => p[0]);
             if (series) path = yield resolveEpisodePath(BASE, series.link, season, episode, meta.seasonCounts);
           }
-          if (!path) continue;
+          if (!path) return [];
           const gate = createGate(BASE);
           const epUrl = BASE + path;
-          const { html } = yield gate.episode(epUrl);
+          const { html, csrf } = yield gate.episode(epUrl);
           const $ = load(html);
           const links = all($, "button[data-play-url]").filter((b) => b.attr("data-provider-name") !== "Anbieter").map((b) => ({
             url: b.attr("data-play-url"),
@@ -834,15 +837,15 @@ function getStreams(tmdbId, mediaType, season, episode) {
             }));
           });
           for (const langId of ["1", "3", "2"]) {
-            const group = links.filter((l) => l.langId === langId).slice(0, 4);
+            const group = links.filter((l) => l.langId === langId).slice(0, 3);
             if (!group.length) continue;
-            const first = yield gate.pass(group[0].url, epUrl, "").catch(() => null);
+            const first = yield gate.pass(group[0].url, epUrl, csrf).catch(() => null);
             if (!first) {
               console.error(`[Aniworld] ${BASE} hoster redirect gate closed, trying next mirror`);
               break;
             }
             const rest = yield Promise.all(group.slice(1).map((l) => __async(null, null, function* () {
-              return resolve(l, yield gate.pass(l.url, epUrl, "").catch(() => null));
+              return resolve(l, yield gate.pass(l.url, epUrl, csrf).catch(() => null));
             })));
             const streams = [].concat(yield resolve(group[0], first), ...rest);
             if (streams.length) return streams;

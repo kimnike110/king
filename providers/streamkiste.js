@@ -21,6 +21,7 @@ var __async = (__this, __arguments, generator) => {
 
 // shared/http.js
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+var AL = "de-DE,de;q=0.9,en;q=0.8";
 var DEADLINE_MS = 25e3;
 var running = 0;
 var idle = [];
@@ -86,7 +87,7 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
-var RELIABLE_HOSTS = ["voe", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "supervideo", "dr0pstream", "moflix", "vidhide", "filelions"];
+var RELIABLE_HOSTS = ["voe", "goofy-banana", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "moflix", "vidhide", "filelions", "supervideo", "superplayer", "dr0pstream"];
 var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
 function hostRank(url, title) {
   const hay = `${url} ${title || ""}`.toLowerCase();
@@ -254,7 +255,7 @@ var all = ($, sel, ctx) => (ctx ? $(sel, ctx) : $(sel)).toArray().map((e) => $(e
 // shared/extractors/util.js
 var origin = (url) => url.match(/^https?:\/\/[^/]+/)[0];
 var scripts = (html) => (html.match(/<script[^>]*>[\s\S]*?<\/script>/gi) || []).map((s) => s.replace(/^<script[^>]*>|<\/script>$/gi, ""));
-var fetchPage = (url, headers = {}) => getText(url, { headers: Object.assign({ "User-Agent": UA }, headers) });
+var fetchPage = (url, headers = {}) => getText(url, { headers: Object.assign({ "User-Agent": UA, "Accept-Language": AL }, headers) });
 function quality(label) {
   const m = String(label || "").match(/(\d{3,4})p/i) || String(label || "").match(/^(\d{3,4})$/);
   return m ? `${m[1]}p` : "auto";
@@ -367,7 +368,7 @@ function vidstack(url) {
 function supervideo(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url);
-    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
+    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA, "Accept-Language": AL } }));
   });
 }
 function vidhidepro(url, referer) {
@@ -390,7 +391,7 @@ function mixdrop(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url.replace("/f/", "/e/"));
     const link = ((unpack(html) || html).match(/wurl.*?=.*?"(.*?)";/) || [])[1];
-    return link ? [{ url: link.startsWith("//") ? "https:" + link : link, quality: "auto", headers: { Referer: url, "User-Agent": UA } }] : [];
+    return link ? [{ url: link.startsWith("//") ? "https:" + link : link, quality: "auto", headers: { Referer: url, "User-Agent": UA, "Accept-Language": AL } }] : [];
   });
 }
 function filemoon(url, referer) {
@@ -460,7 +461,7 @@ function sniff(url, referer) {
     if (html.includes("botlink').innerHTML")) return streamtape(url);
     let found = jwplayer(unpack(html) || "", url);
     if (!found.length) found = jwplayer(scripts(html).find((s) => s.includes("sources:")) || "", url);
-    return found.map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
+    return found.map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA, "Accept-Language": AL } }));
   });
 }
 
