@@ -175,6 +175,14 @@ var postForm = (url, form, opts = {}) => getText(url, Object.assign({}, opts, {
   body: Object.keys(form).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(form[k])).join("&"),
   headers: Object.assign({ "Content-Type": "application/x-www-form-urlencoded" }, safeHeaders(opts.headers))
 }));
+function absolute(url, base) {
+  if (!url) return url;
+  if (url.startsWith("//")) return "https:" + url;
+  if (/^https?:/.test(url)) return url;
+  const cleanBase = base.split(/[?#]/)[0];
+  const origin2 = cleanBase.match(/^https?:\/\/[^/]+/)[0];
+  return url.startsWith("/") ? origin2 + url : cleanBase.replace(/[^/]*$/, "") + url;
+}
 
 // shared/tmdb.js
 function getMeta(tmdbId, mediaType) {
@@ -429,13 +437,17 @@ function sniff(url, referer) {
     const html = yield fetchPage(url, { Referer: referer || url });
     if (html.includes("/pass_md5/")) return dood(url);
     if (html.includes('"/api/stream"') && html.includes("filecode")) {
-      const d = yield getJson(origin(url) + "/api/stream", { method: "POST", body: JSON.stringify({ filecode: url.split("/").filter(Boolean).pop(), device: "web" }), headers: { "Content-Type": "application/json", Referer: url } });
-      return d.streaming_url ? [{ url: d.streaming_url, quality: "auto", headers: { Referer: origin(url) + "/" } }] : [];
+      const d = yield getJson(origin(url) + "/api/stream", { method: "POST", body: JSON.stringify({ filecode: url.split("?")[0].split("/").filter(Boolean).pop(), device: "web" }), headers: { "Content-Type": "application/json", Referer: url } });
+      return d.streaming_url ? [{ url: absolute(d.streaming_url, url), quality: quality(d.streaming_url), headers: { Referer: origin(url) + "/" } }] : [];
     }
     const blob = (html.match(/id="token-blob"[^>]*>([^<]*)</) || [])[1];
     if (blob) {
       const d = yield postJson(`${origin(url)}/api/videos/${url.split("?")[0].split("/").pop()}/resolve`, { blob: blob.trim() }, { headers: { Referer: url } });
-      return d.signedVideoUrl ? [{ url: d.signedVideoUrl, quality: "auto", headers: { Referer: origin(url) + "/", Origin: origin(url) } }] : [];
+      if (d.signedVideoUrl) {
+        const u = absolute(d.signedVideoUrl, url);
+        return [{ url: u, quality: /\/hd\//i.test(u) ? "720p" : quality(u), headers: { Referer: origin(url) + "/", Origin: origin(url) } }];
+      }
+      return [];
     }
     const hex = (html.match(/_0x1 = '([0-9a-f|]+)'/) || [])[1];
     if (hex) {
@@ -465,7 +477,7 @@ var HOSTS = [
   [vidoza, ["vidoza.net", "videzz.net"]],
   [streamtape, ["streamtape", "watchadsontape.com", "shavetape.cash"]]
 ];
-var BLOCKED = ["dood", "d000d.com", "vide0.net", "dsvplay.com", "dooodster.com", "doods.pro", "playmogo.com", "d0000d.com", "ds2play.com", "doodstream.com", "do7go.com"];
+var BLOCKED = ["dood", "d000d.com", "vide0.net", "dsvplay.com", "dooodster.com", "doods.pro", "playmogo.com", "d0000d.com", "ds2play.com", "ds2video.com", "doodstream.com", "doodstream.co", "dood.li", "dood.re", "dood.watch", "myvidplay.com", "vinovo.to", "do7go.com"];
 var hostOf = (url) => (url.match(/^https?:\/\/(?:www\.)?([^/:?#]+)/i) || [])[1] || "";
 var listed = (host, names) => names.some((n) => host === n || !n.includes(".") && host.includes(n));
 function decoderFor(url) {
@@ -488,7 +500,7 @@ function resolveEmbed(url, referer) {
 }
 
 // src/filmo/index.js
-var BASE = "https://filmo.to";
+var BASES = ["https://filmo.to", "http://45.10.243.23"];
 function moviePage(url) {
   return __async(this, null, function* () {
     const res = yield request(url);
@@ -501,16 +513,16 @@ function moviePage(url) {
     return { url, $, cookies, year };
   });
 }
-function embedUrl(payload, cookies) {
+function embedUrl(base, payload, cookies) {
   return __async(this, null, function* () {
     const cookie = Object.keys(cookies).map((k) => `${k}=${cookies[k]}`).join("; ");
     const headers = { "User-Agent": UA, Cookie: cookie };
-    const slug = JSON.parse(yield getText(`${BASE}/n`, {
+    const slug = JSON.parse(yield getText(`${base}/n`, {
       method: "POST",
       body: JSON.stringify({ p: payload }),
       headers: Object.assign({ "Content-Type": "application/json", "X-XSRF-TOKEN": decodeURIComponent(cookies["XSRF-TOKEN"] || "") }, headers)
     })).x;
-    const url = `${BASE}/n/${slug}`;
+    const url = `${base}/n/${slug}`;
     const res = yield send(url, { headers });
     if (res.url && res.url !== url) return res.url;
     return ((yield res.text()).match(/<a class="open" href="([^"]+)"/) || [])[1];
@@ -522,34 +534,41 @@ function getStreams(tmdbId, mediaType) {
     try {
       const meta = yield getMeta(tmdbId, mediaType);
       const titles = meta.titles.map(norm);
-      let hit = null;
-      for (const q of meta.titles) {
-        const $ = load(yield getText(`${BASE}/search?q=${encodeURIComponent(q)}`));
-        const urls = all($, "section.search-top-results article > a, a.movie-poster-grid-card").filter((a) => titles.includes(norm(a.find("[class*=__title]").text()))).map((a) => a.attr("href")).filter((u, i, arr) => u && arr.indexOf(u) === i).slice(0, 4);
-        const pages = yield Promise.all(urls.map((u) => moviePage(u.startsWith("http") ? u : BASE + u).catch(() => null)));
-        hit = pickBest(pages.filter(Boolean).map((p) => Object.assign(p, { title: p.$(".primary-container h1").text().trim() })), meta);
-        if (hit) break;
-      }
-      if (!hit) return [];
-      const seen = {};
-      const chips = all(hit.$, ".provider-chip").filter((c) => {
-        const id = c.attr("data-movie-link-id") || c.attr("data-p");
-        return seen[id] ? false : seen[id] = true;
-      });
-      const out = yield Promise.all(chips.map((chip) => __async(null, null, function* () {
-        const label = chip.text().replace(/\s+/g, " ").trim();
+      for (const BASE of BASES) {
         try {
-          const embed = yield embedUrl(chip.attr("data-p"), hit.cookies);
-          return (yield resolveEmbed(embed, BASE + "/")).map((s) => {
-            const q = s.quality !== "auto" ? s.quality : (label.match(/\d{3,4}p/) || [])[0] || "auto";
-            return { name: "Filmo", title: `${s.host} \xB7 ${label}`, url: s.url, quality: q, headers: s.headers };
-          });
-        } catch (e) {
-          console.error(`[Filmo] ${label}: ${e.message}`);
-          return [];
+          let hit = null;
+          for (const q of meta.titles.slice(0, 3)) {
+            const $ = load(yield getText(`${BASE}/search?q=${encodeURIComponent(q)}`));
+            const urls = all($, "section.search-top-results article > a, a.movie-poster-grid-card").filter((a) => titles.includes(norm(a.find("[class*=__title]").text()))).map((a) => a.attr("href")).filter((u, i, arr) => u && arr.indexOf(u) === i).slice(0, 3);
+            const pages = yield Promise.all(urls.map((u) => moviePage(u.startsWith("http") ? u : BASE + u).catch(() => null)));
+            hit = pickBest(pages.filter(Boolean).map((p) => Object.assign(p, { title: p.$(".primary-container h1").text().trim() })), meta);
+            if (hit) break;
+          }
+          if (!hit) continue;
+          const seen = {};
+          const chips = all(hit.$, ".provider-chip").filter((c) => {
+            const id = c.attr("data-movie-link-id") || c.attr("data-p");
+            return seen[id] ? false : seen[id] = true;
+          }).slice(0, 6);
+          const out = yield Promise.all(chips.map((chip) => __async(null, null, function* () {
+            const label = chip.text().replace(/\s+/g, " ").trim();
+            try {
+              const embed = yield embedUrl(BASE, chip.attr("data-p"), hit.cookies);
+              return (yield resolveEmbed(embed, BASE + "/")).map((s) => {
+                const q = s.quality !== "auto" ? s.quality : (label.match(/\d{3,4}p/) || [])[0] || "auto";
+                return { name: "Filmo", title: `${s.host} \xB7 ${label}`, url: s.url, quality: q, headers: s.headers };
+              });
+            } catch (e) {
+              console.error(`[Filmo] ${label}: ${e.message}`);
+              return [];
+            }
+          })));
+          const streams = [].concat(...out);
+          if (streams.length) return streams;
+        } catch (err) {
+          continue;
         }
-      })));
-      return [].concat(...out);
+      }
     } catch (e) {
       console.error(`[Filmo] ${e.message}`);
     }

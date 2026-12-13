@@ -175,6 +175,14 @@ var postForm = (url, form, opts = {}) => getText(url, Object.assign({}, opts, {
   body: Object.keys(form).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(form[k])).join("&"),
   headers: Object.assign({ "Content-Type": "application/x-www-form-urlencoded" }, safeHeaders(opts.headers))
 }));
+function absolute(url, base) {
+  if (!url) return url;
+  if (url.startsWith("//")) return "https:" + url;
+  if (/^https?:/.test(url)) return url;
+  const cleanBase = base.split(/[?#]/)[0];
+  const origin2 = cleanBase.match(/^https?:\/\/[^/]+/)[0];
+  return url.startsWith("/") ? origin2 + url : cleanBase.replace(/[^/]*$/, "") + url;
+}
 
 // shared/tmdb.js
 function getMeta(tmdbId, mediaType) {
@@ -429,13 +437,17 @@ function sniff(url, referer) {
     const html = yield fetchPage(url, { Referer: referer || url });
     if (html.includes("/pass_md5/")) return dood(url);
     if (html.includes('"/api/stream"') && html.includes("filecode")) {
-      const d = yield getJson(origin(url) + "/api/stream", { method: "POST", body: JSON.stringify({ filecode: url.split("/").filter(Boolean).pop(), device: "web" }), headers: { "Content-Type": "application/json", Referer: url } });
-      return d.streaming_url ? [{ url: d.streaming_url, quality: "auto", headers: { Referer: origin(url) + "/" } }] : [];
+      const d = yield getJson(origin(url) + "/api/stream", { method: "POST", body: JSON.stringify({ filecode: url.split("?")[0].split("/").filter(Boolean).pop(), device: "web" }), headers: { "Content-Type": "application/json", Referer: url } });
+      return d.streaming_url ? [{ url: absolute(d.streaming_url, url), quality: quality(d.streaming_url), headers: { Referer: origin(url) + "/" } }] : [];
     }
     const blob = (html.match(/id="token-blob"[^>]*>([^<]*)</) || [])[1];
     if (blob) {
       const d = yield postJson(`${origin(url)}/api/videos/${url.split("?")[0].split("/").pop()}/resolve`, { blob: blob.trim() }, { headers: { Referer: url } });
-      return d.signedVideoUrl ? [{ url: d.signedVideoUrl, quality: "auto", headers: { Referer: origin(url) + "/", Origin: origin(url) } }] : [];
+      if (d.signedVideoUrl) {
+        const u = absolute(d.signedVideoUrl, url);
+        return [{ url: u, quality: /\/hd\//i.test(u) ? "720p" : quality(u), headers: { Referer: origin(url) + "/", Origin: origin(url) } }];
+      }
+      return [];
     }
     const hex = (html.match(/_0x1 = '([0-9a-f|]+)'/) || [])[1];
     if (hex) {
@@ -465,10 +477,10 @@ var HOSTS = [
   [vidoza, ["vidoza.net", "videzz.net"]],
   [streamtape, ["streamtape", "watchadsontape.com", "shavetape.cash"]]
 ];
-var BLOCKED = ["dood", "d000d.com", "vide0.net", "dsvplay.com", "dooodster.com", "doods.pro", "playmogo.com", "d0000d.com", "ds2play.com", "doodstream.com", "do7go.com"];
+var BLOCKED = ["dood", "d000d.com", "vide0.net", "dsvplay.com", "dooodster.com", "doods.pro", "playmogo.com", "d0000d.com", "ds2play.com", "ds2video.com", "doodstream.com", "doodstream.co", "dood.li", "dood.re", "dood.watch", "myvidplay.com", "vinovo.to", "do7go.com"];
 var hostOf = (url) => (url.match(/^https?:\/\/(?:www\.)?([^/:?#]+)/i) || [])[1] || "";
 var listed = (host, names) => names.some((n) => host === n || !n.includes(".") && host.includes(n));
-var PRIORITY = ["voe", "goofy-banana", "vidhide", "filelions", "moflix", "filemoon", "supervideo", "dropload", "streamwish", "lulustream", "vidoza", "mixdrop", "streamtape"];
+var PRIORITY = ["voe", "goofy-banana", "vidhide", "filelions", "moflix", "filemoon", "supervideo", "dropload", "vidara", "firefreestream", "streamwish", "lulustream", "vidoza", "mixdrop", "streamtape"];
 var hostScore = (url) => {
   const host = hostOf(url).toLowerCase();
   const idx = PRIORITY.findIndex((p) => host.includes(p));
@@ -494,8 +506,17 @@ function resolveEmbed(url, referer) {
 }
 function resolveAll(urls, referer, maxMirrors = 6) {
   return __async(this, null, function* () {
-    const clean = urls.filter(Boolean).map((u) => u.startsWith("//") ? "https:" + u : u).filter((u, i, a) => a.indexOf(u) === i && !listed(hostOf(u), BLOCKED)).sort((a, b) => hostScore(a) - hostScore(b)).slice(0, maxMirrors);
-    return [].concat(...yield Promise.all(clean.map((u) => resolveEmbed(u, referer))));
+    const clean = urls.filter(Boolean).map((u) => u.startsWith("//") ? "https:" + u : u).filter((u, i, a) => a.indexOf(u) === i && !listed(hostOf(u), BLOCKED)).sort((a, b) => hostScore(a) - hostScore(b));
+    const byHost = {};
+    const picked = [];
+    for (const u of clean) {
+      const h = hostOf(u).toLowerCase();
+      if ((byHost[h] || 0) >= 2) continue;
+      byHost[h] = (byHost[h] || 0) + 1;
+      picked.push(u);
+      if (picked.length >= maxMirrors) break;
+    }
+    return [].concat(...yield Promise.all(picked.map((u) => resolveEmbed(u, referer))));
   });
 }
 
