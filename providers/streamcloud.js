@@ -328,7 +328,7 @@ function vidstack(url) {
 function supervideo(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url);
-    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/" } }));
+    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
   });
 }
 function vidhidepro(url, referer) {
@@ -484,21 +484,21 @@ function resolveAll(urls, referer, maxMirrors = 6) {
 // src/streamcloud/index.js
 var DV = "https://devideosrc.co";
 var REF = "https://streamcloud.date/";
-function sources(imdb, mediaType, season, episode) {
+function sources(id, mediaType, season, episode) {
   return __async(this, null, function* () {
     if (mediaType === "tv") {
-      const page2 = `${DV}/serial/${imdb}/${season}/${episode}`;
+      const page2 = `${DV}/serial/${id}/${season}/${episode}`;
       const html2 = yield getText(page2, { headers: { Referer: REF } });
       const tok2 = (html2.match(/data-resolve-token="([^"]+)"/) || [])[1];
       if (!tok2) return [];
-      const d2 = yield getJson(`${DV}/api/resolve?id=${imdb}&type=tv&season=${season}&episode=${episode}&token=${encodeURIComponent(tok2)}`, { headers: { Referer: page2 } });
+      const d2 = yield getJson(`${DV}/api/resolve?id=${id}&type=tv&season=${season}&episode=${episode}&token=${encodeURIComponent(tok2)}`, { headers: { Referer: page2, Origin: DV } });
       return d2.sources || [];
     }
-    const page = `${DV}/movie/${imdb}`;
+    const page = `${DV}/movie/${id}`;
     const html = yield getText(page, { headers: { Referer: REF } });
     const tok = (html.match(/token:\s*"([^"]+)"/) || [])[1];
     if (!tok) return [];
-    const d = yield postJson(`${DV}/api/embed-links`, { type: "movie", id: imdb, token: tok }, { headers: { Referer: page, Origin: DV } });
+    const d = yield postJson(`${DV}/api/embed-links`, { type: "movie", id, token: tok }, { headers: { Referer: page, Origin: DV } });
     return d.sources || [];
   });
 }
@@ -506,8 +506,12 @@ function getStreams(tmdbId, mediaType, season, episode) {
   return __async(this, null, function* () {
     try {
       const meta = yield getMeta(tmdbId, mediaType);
-      if (!meta.imdbId) return [];
-      const src = yield sources(meta.imdbId, mediaType, season, episode);
+      const vid = meta.imdbId || (mediaType === "tv" ? String(tmdbId) : "");
+      if (!vid) return [];
+      let src = yield sources(vid, mediaType, season, episode);
+      if (!src.length && mediaType === "tv" && meta.imdbId && String(tmdbId) !== meta.imdbId) {
+        src = yield sources(String(tmdbId), mediaType, season, episode);
+      }
       const links = src.map((s) => s.url).filter(Boolean);
       const resolved = yield resolveAll(links, DV + "/");
       return resolved.map((s) => ({

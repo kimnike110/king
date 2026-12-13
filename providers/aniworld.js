@@ -356,7 +356,7 @@ function vidstack(url) {
 function supervideo(url) {
   return __async(this, null, function* () {
     const html = yield fetchPage(url);
-    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/" } }));
+    return jwplayer(unpack(html) || "", url).map((s) => Object.assign(s, { headers: { Referer: origin(url) + "/", Origin: origin(url), "User-Agent": UA } }));
   });
 }
 function vidhidepro(url, referer) {
