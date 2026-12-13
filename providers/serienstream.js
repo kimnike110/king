@@ -490,12 +490,6 @@ function score(title, year, meta) {
 }
 
 // src/serienstream/common.js
-function followRedirect(url, referer) {
-  return __async(this, null, function* () {
-    const res = yield send(url, { headers: { "User-Agent": UA, Referer: referer } });
-    return res.url && res.url !== url ? res.url : null;
-  });
-}
 function pickSeries(items, meta, base) {
   return __async(this, null, function* () {
     const hits = items.filter((i) => score(i.title, null, meta) >= 3);
@@ -537,9 +531,237 @@ function bySlug(base, prefix, meta) {
   });
 }
 
+// src/serienstream/pow.js
+var K = [
+  1116352408,
+  1899447441,
+  3049323471,
+  3921009573,
+  961987163,
+  1508970993,
+  2453635748,
+  2870763221,
+  3624381080,
+  310598401,
+  607225278,
+  1426881987,
+  1925078388,
+  2162078206,
+  2614888103,
+  3248222580,
+  3835390401,
+  4022224774,
+  264347078,
+  604807628,
+  770255983,
+  1249150122,
+  1555081692,
+  1996064986,
+  2554220882,
+  2821834349,
+  2952996808,
+  3210313671,
+  3336571891,
+  3584528711,
+  113926993,
+  338241895,
+  666307205,
+  773529912,
+  1294757372,
+  1396182291,
+  1695183700,
+  1986661051,
+  2177026350,
+  2456956037,
+  2730485921,
+  2820302411,
+  3259730800,
+  3345764771,
+  3516065817,
+  3600352804,
+  4094571909,
+  275423344,
+  430227734,
+  506948616,
+  659060556,
+  883997877,
+  958139571,
+  1322822218,
+  1537002063,
+  1747873779,
+  1955562222,
+  2024104815,
+  2227730452,
+  2361852424,
+  2428436474,
+  2756734187,
+  3204031479,
+  3329325298
+].map((x) => x | 0);
+var H0 = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225].map((x) => x | 0);
+function utf8(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let c = str.charCodeAt(i);
+    if (c < 128) out.push(c);
+    else if (c < 2048) out.push(192 | c >> 6, 128 | c & 63);
+    else out.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
+  }
+  return out;
+}
+function compress(h, words, nWords, w) {
+  for (let off = 0; off < nWords; off += 16) {
+    for (let i = 0; i < 16; i++) w[i] = words[off + i];
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], b = w[i - 2];
+      const s0 = (a >>> 7 | a << 25) ^ (a >>> 18 | a << 14) ^ a >>> 3;
+      const s1 = (b >>> 17 | b << 15) ^ (b >>> 19 | b << 13) ^ b >>> 10;
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1 | 0;
+    }
+    let A = h[0], B = h[1], C = h[2], D = h[3], E = h[4], F = h[5], G = h[6], H = h[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = (E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7);
+      const t1 = H + S1 + (E & F ^ ~E & G) + K[i] + w[i] | 0;
+      const S0 = (A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10);
+      const t2 = S0 + (A & B ^ A & C ^ B & C) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + t1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = t1 + t2 | 0;
+    }
+    h[0] = h[0] + A | 0;
+    h[1] = h[1] + B | 0;
+    h[2] = h[2] + C | 0;
+    h[3] = h[3] + D | 0;
+    h[4] = h[4] + E | 0;
+    h[5] = h[5] + F | 0;
+    h[6] = h[6] + G | 0;
+    h[7] = h[7] + H | 0;
+  }
+}
+function solvePow(salt, challenge, max) {
+  const target = [];
+  for (let i = 0; i < 8; i++) target.push(parseInt(challenge.slice(i * 8, i * 8 + 8), 16) | 0);
+  const prefix = utf8(salt), h = new Int32Array(8), w = new Int32Array(64);
+  const full = prefix.length >> 6 << 6, mid = H0.slice();
+  if (full) {
+    const pre = new Int32Array(full >> 2);
+    for (let i = 0; i < full; i++) pre[i >> 2] |= prefix[i] << 24 - (i & 3) * 8;
+    compress(mid, pre, pre.length, w);
+  }
+  const rest = prefix.slice(full);
+  let digits = 0, words = null, nWords = 0;
+  for (let n = 0, next = 1; n <= max; n++) {
+    if (n === 0 || n === next) {
+      if (n) {
+        digits++;
+        next *= 10;
+      } else {
+        digits = 1;
+        next = 10;
+      }
+      const len = rest.length + digits, total = len + 9 + 63 >> 6 << 4;
+      words = new Int32Array(total);
+      nWords = total;
+      for (let i = 0; i < rest.length; i++) words[i >> 2] |= rest[i] << 24 - (i & 3) * 8;
+      words[len >> 2] |= 128 << 24 - (len & 3) * 8;
+      words[total - 1] = (full + len) * 8;
+    }
+    let m = n;
+    for (let d = digits - 1; d >= 0; d--) {
+      const i = rest.length + d, sh = 24 - (i & 3) * 8;
+      words[i >> 2] = words[i >> 2] & ~(255 << sh) | 48 + m % 10 << sh;
+      m = m / 10 | 0;
+    }
+    for (let i = 0; i < 8; i++) h[i] = mid[i];
+    compress(h, words, nWords, w);
+    if (h[0] === target[0] && h[1] === target[1] && h[2] === target[2] && h[3] === target[3] && h[4] === target[4] && h[5] === target[5] && h[6] === target[6] && h[7] === target[7]) return n;
+  }
+  return null;
+}
+
+// src/serienstream/gate.js
+function createGate(base) {
+  const jar = {};
+  const cookieStr = () => Object.entries(jar).map(([k, v]) => k + "=" + v).join("; ");
+  const harvest = (res) => {
+    const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : (res.headers.get("set-cookie") || "").split(/,(?=\s*[\w-]+=)/).filter(Boolean);
+    for (const c of list) {
+      const kv = c.split(";")[0];
+      const i = kv.indexOf("=");
+      if (i > 0) jar[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+    }
+  };
+  function walk(url, extra, method, body) {
+    return __async(this, null, function* () {
+      let res;
+      for (let hop = 0; hop < 6; hop++) {
+        const headers = Object.assign({ "User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9", Cookie: cookieStr() }, extra);
+        res = yield send(url, { method, body, redirect: "manual", headers });
+        harvest(res);
+        const loc = res.headers.get("location");
+        if (method === "GET" && loc && [301, 302, 303, 307, 308].includes(res.status)) {
+          url = absolute(loc, url);
+          continue;
+        }
+        return res;
+      }
+      return res;
+    });
+  }
+  return {
+    // GET the episode page keeping its cookies; return the html and the CSRF token for POST /r
+    episode(epUrl) {
+      return __async(this, null, function* () {
+        const res = yield walk(epUrl, {}, "GET");
+        const html = res.ok ? yield res.text() : "";
+        return { html, csrf: (html.match(/name="_token" value="([^"]+)"/) || [])[1] || "" };
+      });
+    },
+    // solve the gate for one hoster link (data-play-url = /r?t=TOKEN) -> the final hoster URL, or null
+    pass(playUrl, epUrl, csrf) {
+      return __async(this, null, function* () {
+        const direct = yield send(absolute(playUrl.replace(/&amp;/g, "&"), base), {
+          redirect: "manual",
+          headers: { "User-Agent": UA, "Accept-Language": "de-DE,de;q=0.9", Cookie: cookieStr(), Referer: epUrl }
+        }).catch(() => null);
+        if (direct) {
+          harvest(direct);
+          const to = direct.headers.get("location");
+          if (to && [301, 302, 303, 307, 308].includes(direct.status)) {
+            const target = absolute(to, base);
+            if (!target.startsWith(base)) return target;
+          }
+        }
+        const t = decodeURIComponent((playUrl.match(/[?&]t=([^&]+)/) || [])[1] || "");
+        if (!t || !csrf) return null;
+        const init = yield walk(base + "/api/inline/verify-init", { Referer: epUrl }, "GET");
+        if (!init.ok) return null;
+        const ch = yield init.json();
+        if (!ch || ch.algorithm !== "SHA-256") return null;
+        const number = solvePow(ch.salt, ch.challenge, ch.maxnumber);
+        if (number == null) return null;
+        const altcha = btoa(JSON.stringify({ algorithm: ch.algorithm, challenge: ch.challenge, number, salt: ch.salt, signature: ch.signature }));
+        const res = yield walk(
+          base + "/r",
+          { Referer: epUrl, Origin: base, "Content-Type": "application/x-www-form-urlencoded" },
+          "POST",
+          `_token=${encodeURIComponent(csrf)}&t=${encodeURIComponent(t)}&altcha=${encodeURIComponent(altcha)}`
+        );
+        const loc = res.headers.get("location");
+        return loc && [301, 302, 303, 307, 308].includes(res.status) ? absolute(loc, base) : null;
+      });
+    }
+  };
+}
+
 // src/serienstream/index.js
 var BASES = ["https://serienstream.to", "https://serienstream.sx", "http://186.2.175.5", "https://s.to"];
-var MAX_MIRRORS = 4;
+var MAX_MIRRORS = 3;
 function getStreams(tmdbId, mediaType, season, episode) {
   return __async(this, null, function* () {
     if (mediaType !== "tv" || season == null || episode == null) return [];
@@ -554,30 +776,36 @@ function getStreams(tmdbId, mediaType, season, episode) {
             if (series = yield pickSeries(items, meta, BASE)) break;
           }
           series = series || (yield bySlug(BASE, "/serie/", meta));
-          if (!series) continue;
+          if (!series) return [];
           const path = yield resolveEpisodePath(BASE, series.link, season, episode, meta.seasonCounts);
-          if (!path) continue;
+          if (!path) return [];
+          const gate = createGate(BASE);
           const epUrl = BASE + path;
-          const $ = load(yield getText(epUrl));
+          const { html, csrf } = yield gate.episode(epUrl);
+          const $ = load(html);
           const links = all($, ".link-wrapper button").filter((b) => b.attr("data-provider-name") !== "Provider").map((b) => ({
             url: b.attr("data-play-url"),
             lang: b.attr("data-language-label"),
             langId: b.attr("data-language-id")
           })).filter((l) => l.url);
+          const resolve = (l, embed) => __async(null, null, function* () {
+            return (yield resolveEmbed(embed, epUrl)).map((s) => ({
+              name: "Serienstream",
+              title: `${s.host} \xB7 ${l.lang}`,
+              url: s.url,
+              quality: s.quality,
+              headers: s.headers
+            }));
+          });
           for (const langId of ["1", "3", "2"]) {
             const group = links.filter((l) => l.langId === langId).slice(0, MAX_MIRRORS);
             if (!group.length) continue;
-            const out = yield Promise.all(group.map((l) => __async(null, null, function* () {
-              const embed = yield followRedirect(BASE + l.url, epUrl).catch(() => null);
-              return (yield resolveEmbed(embed, epUrl)).map((s) => ({
-                name: "Serienstream",
-                title: `${s.host} \xB7 ${l.lang}`,
-                url: s.url,
-                quality: s.quality,
-                headers: s.headers
-              }));
+            const first = yield gate.pass(group[0].url, epUrl, csrf).catch(() => null);
+            if (!first) break;
+            const rest = yield Promise.all(group.slice(1).map((l) => __async(null, null, function* () {
+              return resolve(l, yield gate.pass(l.url, epUrl, csrf).catch(() => null));
             })));
-            const streams = [].concat(...out);
+            const streams = [].concat(yield resolve(group[0], first), ...rest);
             if (streams.length) return streams;
           }
         } catch (err) {
