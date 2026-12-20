@@ -21,60 +21,23 @@ var __async = (__this, __arguments, generator) => {
 
 // shared/http.js
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-var AL = "de-DE,de;q=0.9,en;q=0.8";
-var DEADLINE_MS = 35e3;
+var DEADLINE_MS = 25e3;
 var running = 0;
 var idle = [];
 var deadline = Infinity;
-var activeControllers = /* @__PURE__ */ new Set();
-var remainingBudget = () => Math.max(0, deadline - Date.now());
-var isAbortError = (e) => !!e && (e.name === "AbortError" || /abort|timeout|deadline/i.test(String(e.message || "")));
-function abortAll() {
-  for (const c of activeControllers) {
-    try {
-      c.abort();
-    } catch (e) {
-    }
-  }
-  activeControllers.clear();
-}
-function send(url, opts = {}) {
+function send(url, opts) {
   if (Date.now() > deadline) return Promise.reject(new Error(`deadline reached, skipped ${url}`));
-  const timeoutMs = Math.min(opts.timeoutMs || 8e3, Math.max(1e3, remainingBudget()));
-  const fetchOpts = Object.assign({}, opts);
-  delete fetchOpts.timeoutMs;
-  delete fetchOpts.retries;
-  let ctrl = null;
-  let timer = null;
-  if (typeof AbortController === "function" && !fetchOpts.signal) {
-    ctrl = new AbortController();
-    fetchOpts.signal = ctrl.signal;
-    activeControllers.add(ctrl);
-    if (typeof setTimeout === "function") {
-      timer = setTimeout(() => {
-        try {
-          ctrl.abort();
-        } catch (e) {
-        }
-      }, timeoutMs);
-    }
-  }
   running++;
   const done = () => {
-    if (timer && typeof clearTimeout === "function") clearTimeout(timer);
-    if (ctrl) activeControllers.delete(ctrl);
     if (--running === 0) idle.splice(0).forEach((resolve) => resolve());
   };
-  return fetch(url, fetchOpts).then(
-    (res) => {
-      done();
-      return res;
-    },
-    (err) => {
-      done();
-      throw err;
-    }
-  );
+  return fetch(url, opts).then((res) => {
+    done();
+    return res;
+  }, (err) => {
+    done();
+    throw err;
+  });
 }
 function safeUrl(url) {
   return typeof url === "string" && /^https?:\/\/[^\s]+$/i.test(url) ? url : null;
@@ -89,8 +52,8 @@ function safeHeaders(headers) {
   return Object.keys(out).length ? out : void 0;
 }
 var SUBBED = [
-  [/ger(man)?[\s._-]*sub|untertitel deutsch|\bdt\.?\s*ut\b/i, "Original, dt. UT"],
-  [/eng(lish)?[\s._-]*sub|untertitel englisch|\bengl\.?\s*ut\b/i, "Original, engl. UT"]
+  [/ger(man)?[\s._-]*sub|untertitel deutsch/i, "Original, dt. UT"],
+  [/eng(lish)?[\s._-]*sub|untertitel englisch/i, "Original, engl. UT"]
 ];
 var LANGS = [
   [/japanisch, dt\. ut/i, "Japanisch, dt. UT"],
@@ -123,14 +86,13 @@ function qualityRank(q) {
   if (s === "MP4") return 300;
   return 200;
 }
-var RELIABLE_HOSTS = ["voe", "goofy-banana", "allisonargueworker", "loritrainingstate", "vidmoly", "filemoon", "byse", "bysesukior", "moflix", "vidhide", "filelions", "supervideo", "superplayer", "dr0pstream", "streamwish", "lulustream", "vidoza", "mixdrop", "streamtape"];
-var SLOW_HOSTS = ["vidara", "upload.vc", "myvidplay", "playmogo", "d000d", "dood", "ds2play", "ds2video"];
+var RELIABLE_HOSTS = ["voe", "goofy-banana", "loritrainingstate", "vidmoly", "filemoon", "bysesukior", "moflix", "vidhide", "filelions", "supervideo", "superplayer", "dr0pstream"];
+var SLOW_HOSTS = ["vidara", "upload.vc", "streamtape", "vidoza", "mixdrop"];
 function hostRank(url, title) {
   const hay = `${url} ${title || ""}`.toLowerCase();
   const good = RELIABLE_HOSTS.findIndex((h) => hay.includes(h));
   if (good !== -1) return good;
-  const slow = SLOW_HOSTS.findIndex((h) => hay.includes(h));
-  if (slow !== -1) return 90 + slow;
+  if (SLOW_HOSTS.some((h) => hay.includes(h))) return 90;
   return 50;
 }
 function decorate(s) {
@@ -161,34 +123,6 @@ function decorate(s) {
     })
   };
 }
-function verifyStream(url, headers) {
-  return __async(this, null, function* () {
-    if (!safeUrl(url)) return { ok: false, quality: null };
-    const isHls = /\.m3u8(\?|$)|\/hls\b|master\.m3u8/i.test(url);
-    try {
-      const hdrs = Object.assign({}, headers || {});
-      if (!isHls) hdrs.Range = "bytes=0-1";
-      const res = yield send(url, { headers: hdrs, timeoutMs: 5e3 });
-      if (!res || !res.ok && res.status !== 206) return { ok: false, status: res && res.status };
-      if (!res.headers || typeof res.text !== "function") return { ok: true, quality: null };
-      const ct = String(res.headers.get("content-type") || "");
-      if (/text\/html/i.test(ct)) return { ok: false, status: res.status };
-      if (isHls) {
-        const body = yield res.text();
-        if (!body.includes("#EXTM3U")) return { ok: false, status: res.status };
-        let maxH = 0;
-        const re = /RESOLUTION=\d+x(\d+)/gi;
-        let m;
-        while (m = re.exec(body)) maxH = Math.max(maxH, Number(m[1]));
-        const q = maxH >= 2160 ? "2160p" : maxH >= 1080 ? "1080p" : maxH >= 720 ? "720p" : maxH >= 480 ? "480p" : maxH > 0 ? `${maxH}p` : null;
-        return { ok: true, quality: q };
-      }
-      return { ok: res.status === 200 || res.status === 206, quality: null };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
-  });
-}
 function provider(getStreams2) {
   return {
     getStreams(tmdbId, mediaType, season, episode) {
@@ -201,38 +135,16 @@ function provider(getStreams2) {
         } catch (e) {
           console.error(e.message);
         }
-        if (remainingBudget() <= 1e3 && running) abortAll();
         if (running) yield new Promise((resolve) => idle.push(resolve));
         const rank = (lang) => lang === "Deutsch" ? 0 : /dt\. UT|OmU/.test(lang) ? 1 : 2;
         const seen = /* @__PURE__ */ new Set();
-        const candidates = [];
+        const out = [];
         streams.forEach((s, i) => {
           const d = decorate(s);
           if (!d || seen.has(d.stream.url)) return;
           seen.add(d.stream.url);
-          candidates.push({ d, i });
+          out.push([rank(d.lang), -d.qRank, hostRank(d.stream.url, d.stream.title), i, d.stream]);
         });
-        let verified = candidates;
-        if (candidates.length && remainingBudget() > 2500) {
-          const checked = yield Promise.all(candidates.map((c) => __async(null, null, function* () {
-            const v = yield verifyStream(c.d.stream.url, c.d.stream.headers);
-            if (!v.ok) return null;
-            if (v.quality && qualityRank(v.quality) > qualityRank(c.d.stream.quality)) {
-              c.d.stream.quality = v.quality;
-              c.d.qRank = qualityRank(v.quality);
-              if (!/\d{3,4}p/i.test(c.d.stream.title || "")) {
-                c.d.stream.title = `${c.d.stream.title} \xB7 ${v.quality}`;
-              }
-            }
-            return c;
-          })));
-          verified = checked.filter(Boolean);
-        }
-        if (running) {
-          if (remainingBudget() <= 500) abortAll();
-          if (running) yield new Promise((resolve) => idle.push(resolve));
-        }
-        const out = verified.map(({ d, i }) => [rank(d.lang), -d.qRank, hostRank(d.stream.url, d.stream.title), i, d.stream]);
         return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]).map((d) => d[4]);
       });
     }
@@ -241,25 +153,10 @@ function provider(getStreams2) {
 function request(_0) {
   return __async(this, arguments, function* (url, opts = {}) {
     if (!safeUrl(url)) throw new Error(`invalid url ${url}`);
-    const headers = Object.assign({ "User-Agent": UA, "Accept-Language": AL }, safeHeaders(opts.headers));
-    const reqOpts = Object.assign({}, opts, { headers });
-    const retries = opts.retries != null ? opts.retries : 1;
-    let lastErr;
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        const res = yield send(url, reqOpts);
-        if (res.ok) return res;
-        lastErr = new Error(`HTTP ${res.status} ${url}`);
-        if ((res.status === 429 || res.status >= 500) && attempt < retries && remainingBudget() > 2500) continue;
-        throw lastErr;
-      } catch (e) {
-        lastErr = e;
-        const retryable = isAbortError(e) || /fetch|network|reset|econn|enotfound|429|HTTP 5\d\d/i.test(String(e.message || ""));
-        if (retryable && attempt < retries && remainingBudget() > 2500) continue;
-        throw lastErr;
-      }
-    }
-    throw lastErr;
+    const headers = Object.assign({ "User-Agent": UA }, safeHeaders(opts.headers));
+    const res = yield send(url, Object.assign({}, opts, { headers }));
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+    return res;
   });
 }
 var getText = (url, opts) => __async(null, null, function* () {
@@ -268,72 +165,56 @@ var getText = (url, opts) => __async(null, null, function* () {
 var getJson = (url, opts) => __async(null, null, function* () {
   return JSON.parse(yield getText(url, opts));
 });
-function logError(tag, step, err) {
-  const msg = String(err && err.message || err || "unknown");
-  const kind = /ENOTFOUND|DNS|ERR_NAME|EAI_AGAIN/i.test(msg) ? "DNS-Fehler" : /abort|timeout|deadline/i.test(msg) ? "Timeout" : /fetch failed|ECONN|SSL|CERT|socket/i.test(msg) ? "Verbindungsfehler" : /HTTP \d+/.test(msg) ? (msg.match(/HTTP \d+/) || ["HTTP-Fehler"])[0] : step;
-  console.error(`[${tag}] ${kind}: ${msg}`);
-}
 
 // shared/tmdb.js
-var LATIN_ONLY = /^[\u0000-\u024F\u1E00-\u1EFF\s\d.,:;!?'"()[\]{}&+\-_/\\|@#$%^*~`]+$/;
-var isLatin = (s) => LATIN_ONLY.test(String(s || "").trim());
 function getMeta(tmdbId, mediaType) {
   return __async(this, null, function* () {
     const type = mediaType === "tv" ? "tv" : "movie";
     const d = yield getJson(`https://api.themoviedb.org/3/${type}/${tmdbId}?api_key=${globalThis.TMDB_API_KEY}&language=de-DE&append_to_response=external_ids,translations,alternative_titles,seasons`);
     const tr = (d.translations || {}).translations || [];
     const en = tr.find((t) => t.iso_639_1 === "en" && t.iso_3166_1 === "US") || tr.find((t) => t.iso_639_1 === "en");
-    const isAnime = d.original_language === "ja" || (d.genres || []).some((g) => g.id === 16);
-    const keepIso = isAnime ? /^(DE|AT|US|GB|JP)$/ : /^(DE|AT|US|GB)$/;
-    const alts = ((d.alternative_titles || {}).titles || (d.alternative_titles || {}).results || []).filter((a) => keepIso.test(a.iso_3166_1 || "")).map((a) => a.title).filter(isLatin);
+    const alts = ((d.alternative_titles || {}).titles || (d.alternative_titles || {}).results || []).filter((a) => a.iso_3166_1 === "DE" || a.iso_3166_1 === "AT").map((a) => a.title);
     const title = d.title || d.name;
     const originalTitle = d.original_title || d.original_name;
     const englishTitle = en && (en.data.title || en.data.name);
     const date = d.release_date || d.first_air_date || "";
     const seasonCounts = {};
     for (const s of d.seasons || []) seasonCounts[s.season_number] = s.episode_count || 0;
-    const rawTitles = [title, englishTitle, originalTitle].concat(alts);
     return {
       tmdbId: String(tmdbId),
       type,
       title,
       originalTitle,
       englishTitle,
-      isAnime,
       year: date ? Number(date.slice(0, 4)) : null,
       imdbId: (d.external_ids || {}).imdb_id || d.imdb_id || null,
-      titles: rawTitles.filter((t, i, a) => t && isLatin(t) && a.indexOf(t) === i),
-      allTitles: rawTitles.filter((t, i, a) => t && a.indexOf(t) === i),
+      titles: [title, originalTitle, englishTitle].concat(alts).filter((t, i, a) => t && a.indexOf(t) === i),
       seasonCounts
     };
   });
 }
 
 // shared/match.js
-var ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12 };
 function norm(s) {
   s = String(s || "").toLowerCase();
   if (s.normalize) s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  s = s.replace(/ß/g, "ss").replace(/&/g, " and ").replace(/\(\s*(?:19|20)\d{2}\s*\)/g, " ").replace(/\b(stream|film|ganzer|deutsch|german)\b/gi, " ").replace(/\b(teil|part|vol\.?|volume)\b/gi, " ");
-  return s.replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).map((w) => ROMAN[w] ? String(ROMAN[w]) : w).join(" ");
+  return s.replace(/ß/g, "ss").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 }
 function score(title, year, meta) {
   const t = norm(title);
   if (!t) return 0;
-  const pool = (meta.allTitles || meta.titles || []).map(norm).filter(Boolean);
-  let base = 0;
-  for (const m of pool) {
-    if (t === m) base = Math.max(base, 4);
-    else if (m.length >= 5 && t.length >= 5 && (t.includes(m) || m.includes(t))) base = Math.max(base, 2);
+  let s = 0;
+  for (const m of meta.titles.map(norm)) {
+    if (!m) continue;
+    if (t === m) s = Math.max(s, 3);
+    else if (m.length >= 5 && t.length >= 5 && (t.includes(m) || m.includes(t))) s = Math.max(s, 1);
   }
-  if (!base) return 0;
+  if (!s) return 0;
   if (year && meta.year) {
     const d = Math.abs(Number(year) - meta.year);
-    if (d === 0) return base + 3;
-    if (d === 1) return base + 1;
-    return base === 4 ? base - 1 : base - 3;
+    s += d === 0 ? 3 : d === 1 ? 1 : -4;
   }
-  return base;
+  return s;
 }
 function pickBest(items, meta) {
   let best = null, bestScore = 2;
@@ -355,7 +236,7 @@ var catalogCache = null;
 function catalog() {
   return __async(this, null, function* () {
     if (!catalogCache) {
-      const d = yield getJson(`${API}?q=catalog&part=core`, { headers: HEADERS, timeoutMs: 1e4 });
+      const d = yield getJson(`${API}?q=catalog&part=core`, HEADERS);
       catalogCache = { films: d.films || [], series: d.series || [] };
     }
     return catalogCache;
@@ -367,12 +248,11 @@ function getStreams(tmdbId, mediaType, season, episode) {
       const tv = mediaType === "tv";
       if (tv && (season == null || episode == null)) return [];
       const meta = yield getMeta(tmdbId, mediaType);
-      const cat = yield catalog();
-      const pool = (tv ? cat.series : cat.films).filter((i) => !i.soon);
+      const pool = (tv ? (yield catalog()).series : (yield catalog()).films).filter((i) => !i.soon);
       const hit = pickBest(pool, meta);
       if (!hit) return [];
       const query = tv ? `q=play&type=s&id=${encodeURIComponent(hit.id)}&season=${season}&ep=${episode}` : `q=play&type=f&id=${encodeURIComponent(hit.id)}`;
-      const play = yield getJson(`${API}?${query}`, { headers: HEADERS, timeoutMs: 8e3 });
+      const play = yield getJson(`${API}?${query}`, HEADERS);
       const url = play && play.src;
       if (!play || !play.ok || !url || !/^https?:/.test(url)) return [];
       const language = hit.lang === "Englisch" ? "Englisch" : "Deutsch";
@@ -385,7 +265,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         headers: HEADERS
       }];
     } catch (e) {
-      logError("FilmFrei24", "getStreams", e);
+      console.error(`[FilmFrei24] ${e.message}`);
     }
     return [];
   });
